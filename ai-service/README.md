@@ -19,6 +19,12 @@ uvicorn app:app --host 127.0.0.1 --port 8090 --ssl-keyfile key.pem --ssl-certfil
 
 Cấu hình website AI__Endpoint=https://ai.yourdomain/analyze, AI__ApiKey khớp secret, AI__ModelVersion ghi tên + revision của detector. Không đưa secret vào git. Chỉ kết nối endpoint do bạn quản lý. Upload ảnh lên dịch vụ bên ngoài phải phù hợp thể lệ và đồng ý của người dự thi.
 
+### Chế độ gợi ý nhãn trên CPU
+
+Đặt `AI_TAGS_ONLY=1` và `AI_TAG_MODEL=torchvision/mobilenet-v3-small-imagenet1k-v1` để dùng MobileNetV3 Small. Mô hình trả ba nhãn ImageNet có điểm cao nhất. Nhãn có thể sai khi ảnh nằm ngoài các lớp của mô hình. Trọng số khoảng 10 MB được lưu vào bộ nhớ đệm PyTorch khi chạy lần đầu. [Tài liệu Torchvision](https://docs.pytorch.org/vision/stable/models/generated/torchvision.models.mobilenet_v3_small.html)
+
+Ở chế độ này, dịch vụ trả `"aiProbability": null`. Website vẫn lưu nhãn ảnh và hiển thị `Unavailable` cho kiểm tra ảnh sinh bởi AI. Có thể dùng MobileNet cùng detector bằng cách bỏ `AI_TAGS_ONLY` và cấu hình detector như trên.
+
 Request: POST /analyze, header X-Api-Key, JSON `{ "imageBase64":"...", "mimeType":"image/jpeg" }`.
 Response: `{ "aiProbability":0.25, "tags":["landscape","nature"] }`.
 0.25 ở đây chỉ minh họa schema, không phải kết quả mô hình đã chạy. Dịch vụ không khởi động nếu thiếu detector hoặc cấu hình sai nhãn.

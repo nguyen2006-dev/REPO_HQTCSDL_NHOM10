@@ -14,6 +14,27 @@ void Assert(bool value,string message){if(!value)throw new Exception(message);}
 await Check("All T-SQL scripts parse as SQL Server 2022",()=>{
  foreach(var path in Directory.GetFiles(Path.Combine(root,"database"),"*.sql").Concat(Directory.GetFiles(Path.Combine(root,"tests"),"*.sql"))){var parser=new TSql160Parser(true);parser.Parse(new StringReader(File.ReadAllText(path)),out var errors);Assert(errors.Count==0,Path.GetFileName(path)+": "+string.Join("; ",errors.Select(e=>$"line {e.Line}: {e.Message}")));}return Task.CompletedTask;});
 await Check("Password hash accepts original and rejects wrong password",()=>{var h=new PasswordHasher<string>();var hash=h.HashPassword("u","a-long-password-123");Assert(hash!="a-long-password-123","Plain text hash");Assert(h.VerifyHashedPassword("u",hash,"a-long-password-123")!=PasswordVerificationResult.Failed,"Correct password rejected");Assert(h.VerifyHashedPassword("u",hash,"wrong")==PasswordVerificationResult.Failed,"Wrong password accepted");return Task.CompletedTask;});
+await Check("Registration rejects absent or short password",()=>{
+ foreach(var password in new string[]{null!,"","short"}){
+  var form=new FilmContest.Web.Models.RegisterForm{Name="Tester",Email="test@example.com",Password=password};
+  var results=new List<System.ComponentModel.DataAnnotations.ValidationResult>();
+  Assert(!System.ComponentModel.DataAnnotations.Validator.TryValidateObject(form,new(form),results,true),"Invalid password accepted");
+ }return Task.CompletedTask;});
+await Check("Contest rejects reversed dates and oversized metadata",()=>{
+ var form=new FilmContest.Web.Models.ContestForm{Title="Test",Rules="Rules",Opens=DateTime.UtcNow,Closes=DateTime.UtcNow.AddDays(-1)};
+ var results=new List<System.ComponentModel.DataAnnotations.ValidationResult>();
+ Assert(!System.ComponentModel.DataAnnotations.Validator.TryValidateObject(form,new(form),results,true),"Reversed dates accepted");
+ var roll=new FilmContest.Web.Models.RollForm{Name="roll",StockId=1,Camera="camera",Lens="lens",Format=new string('x',41)};
+ Assert(!System.ComponentModel.DataAnnotations.Validator.TryValidateObject(roll,new(roll),results,true),"Oversized film format accepted");
+ return Task.CompletedTask;});
+await Check("Malformed or missing scores rejected before database access",async()=>{
+ var db=new Db(new ConfigurationBuilder().Build());
+ var controller=new FilmContest.Web.Controllers.JudgeController(db);
+ Assert(await controller.Score(1,1,null,null) is Microsoft.AspNetCore.Mvc.BadRequestObjectResult,"Missing score accepted");
+ Assert(await controller.Score(1,1,11,null) is Microsoft.AspNetCore.Mvc.BadRequestObjectResult,"Score above 10 accepted");
+ controller.ModelState.AddModelError("score","Invalid numeric input");
+ Assert(await controller.Score(1,1,0,null) is Microsoft.AspNetCore.Mvc.BadRequestObjectResult,"Malformed score became zero");
+});
 var config=new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>{{"Jwt:Key","test-only-key-123456789012345678901234567890"},{"Jwt:Issuer","test"},{"Jwt:Audience","test"},{"Storage:Provider","Local"}}).Build();
 await Check("JWT includes role and revocation version, expires in two hours",()=>{var token=new JwtSecurityTokenHandler().ReadJwtToken(new Tokens(config).Create(7,"Test","Judge",3));Assert(token.Claims.Any(c=>c.Type=="ver"&&c.Value=="3"),"Missing version");Assert(token.Claims.Any(c=>c.Value=="Judge"),"Missing role");Assert(token.ValidTo>DateTime.UtcNow.AddMinutes(119)&&token.ValidTo<DateTime.UtcNow.AddMinutes(121),"Expiry invalid");return Task.CompletedTask;});
 var temp=Path.Combine(Path.GetTempPath(),"film-check-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(temp);var assets=new Assets(config,new TestEnv{ContentRootPath=temp});

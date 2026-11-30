@@ -1,2 +1,51 @@
 @model DataTable
 <h1>Kết quả chính thức</h1><p>Điểm là trung bình điểm có trọng số của giám khảo ở vòng cuối. Các bài đồng điểm giữ cùng hạng.</p><div class="table-wrap"><table><thead><tr><th>Hạng mục</th><th>Hạng</th><th>Tác phẩm</th><th>Tác giả</th><th>Điểm</th></tr></thead><tbody>@foreach(DataRow r in Model.Rows){<tr><td>@r["CategoryId"]</td><td>@r["Position"]</td><td>@r["Title"]</td><td>@r["Photographer"]</td><td>@r["TotalScore"]</td></tr>}</tbody></table></div><p><a href="/Home/Archive">Xem ảnh đoạt giải →</a></p>
+
+@if (ViewBag.DemoAiResults is DataTable aiResults && aiResults.Rows.Count > 0)
+{
+    var reviewedTagsBySubmission = ViewBag.DemoReviewedTags as Dictionary<string, string[]> ?? new();
+    <section aria-labelledby="demo-ai-heading">
+        <h2 id="demo-ai-heading">AI đã phân tích gì?</h2>
+        <p>FilmRoom lưu gợi ý của AI sau khi nhận ảnh. Các từ khóa đã đối chiếu được hiển thị bên trên gợi ý ban đầu.</p>
+        <div class="grid">
+            @foreach (DataRow entry in aiResults.Rows)
+            {
+                var tags = (entry["Tags"].ToString() ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+                var hasReviewedTags = reviewedTagsBySubmission.TryGetValue(entry["SubmissionId"].ToString()!, out var reviewedTags)
+                    && reviewedTags.Length > 0;
+                var detectorStatus = entry["DetectorStatus"].ToString() switch
+                {
+                    "Flagged" => "Mô hình gắn cờ để kiểm tra thêm",
+                    "Clear" => "Mô hình không gắn cờ",
+                    _ => "Chưa có kết quả"
+                };
+                <article class="card">
+                    <h3>@entry["Title"]</h3>
+                    @if (hasReviewedTags)
+                    {
+                        <p><strong>Từ khóa đã đối chiếu</strong><br />
+                            @foreach (var tag in reviewedTags!)
+                            {
+                                <span class="badge">@tag</span>
+                            }
+                        </p>
+                    }
+                    <details open="@(!hasReviewedTags)">
+                        <summary>Gợi ý ban đầu của AI</summary>
+                        <p>
+                            @if (tags.Length == 0)
+                            {
+                                <span>Chưa có nhãn</span>
+                            }
+                            @foreach (var tag in tags)
+                            {
+                                <span class="badge">@tag</span>
+                            }
+                        </p>
+                    </details>
+                    <p><strong>Phát hiện ảnh do AI tạo</strong><br />@detectorStatus</p>
+                </article>
+            }
+        </div>
+    </section>
+}

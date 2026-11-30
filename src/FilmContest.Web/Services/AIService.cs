@@ -20,11 +20,15 @@ public sealed class AIService(Db db,Assets assets,IHttpClientFactory clients,ICo
    using var response=await clients.CreateClient("ai").SendAsync(request);response.EnsureSuccessStatusCode();
    var result=await response.Content.ReadFromJsonAsync<AIResponse>()??throw new InvalidOperationException("Empty AI response");
    if(result.AiProbability is <0 or >1||result.Tags==null||result.Tags.Length>30)throw new InvalidOperationException("Invalid AI response");
-   await db.Exec("EXEC dbo.usp_SaveAICheck @id,'GeneratedImage',@status,@score,@detail,@version",("@id",id),("@status",result.AiProbability>=0.7m?"Flagged":"Clear"),("@score",result.AiProbability),("@detail","Provider estimate, not proof. Human review required."),("@version",config["AI:ModelVersion"]));
+   var detectorStatus = result.AiProbability switch { null => "Unavailable", >= 0.7m => "Flagged", _ => "Clear" };
+   var detectorDetail = result.AiProbability is null
+    ? "Dịch vụ hiện chỉ gợi ý nhãn ảnh."
+    : "Điểm ước tính của mô hình. Cần đối chiếu thông tin nguồn ảnh.";
+   await db.Exec("EXEC dbo.usp_SaveAICheck @id,'GeneratedImage',@status,@score,@detail,@version",("@id",id),("@status",detectorStatus),("@score",result.AiProbability),("@detail",detectorDetail),("@version",config["AI:ModelVersion"]));
    await db.Exec("EXEC dbo.usp_SaveAICheck @id,'Tags','Clear',NULL,@detail,@version",("@id",id),("@detail",string.Join(", ",result.Tags).Substring(0,Math.Min(1900,string.Join(", ",result.Tags).Length))),("@version",config["AI:ModelVersion"]));
   } catch(Exception ex) when(ex is HttpRequestException or TaskCanceledException or InvalidOperationException or System.Text.Json.JsonException) {
    foreach(var kind in new[]{"GeneratedImage","Tags"})await db.Exec("EXEC dbo.usp_SaveAICheck @id,@kind,'Unavailable',NULL,'Provider failed; retry from review page.',@version",("@id",id),("@kind",kind),("@version",config["AI:ModelVersion"]));
   }
  }
- public record AIResponse([property:System.Text.Json.Serialization.JsonRequired] decimal AiProbability,[property:System.Text.Json.Serialization.JsonRequired] string[] Tags);
+ public record AIResponse([property:System.Text.Json.Serialization.JsonRequired] decimal? AiProbability,[property:System.Text.Json.Serialization.JsonRequired] string[] Tags);
 }
