@@ -30,6 +30,11 @@ if(!string.IsNullOrWhiteSpace(proxy))app.UseForwardedHeaders();
 if(!app.Environment.IsDevelopment()){app.UseExceptionHandler("/Home/Error");app.UseHsts();app.UseHttpsRedirection();}
 app.Use(async(c,next)=>{c.Response.Headers["X-Content-Type-Options"]="nosniff";c.Response.Headers["X-Frame-Options"]="DENY";c.Response.Headers["Referrer-Policy"]="same-origin";c.Response.Headers["Content-Security-Policy"]="default-src 'self'; img-src 'self' data:; style-src 'self'; form-action 'self'; frame-ancestors 'none'";await next();});
 app.UseStaticFiles();app.UseRouting();app.UseRateLimiter();app.UseAuthentication();app.UseAuthorization();
+app.MapGet("/health/live",()=>Results.Ok(new{status="alive"}));
+app.MapGet("/health/ready",async (Db db,ILogger<Db> logger)=>{
+ try { await db.Scalar("SELECT TOP(1) SettingKey FROM dbo.PlatformSettings");return Results.Ok(new{status="ready"}); }
+ catch(Exception ex) when(ex is Microsoft.Data.SqlClient.SqlException or InvalidOperationException) { logger.LogWarning(ex,"Readiness check failed");return Results.Json(new{status="unavailable"},statusCode:503); }
+});
 app.MapControllerRoute("default","{controller=Home}/{action=Index}/{id?}");
 // First admin is explicitly configured, never a shared default password.
 using(var scope=app.Services.CreateScope()){

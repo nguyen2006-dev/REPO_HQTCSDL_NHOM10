@@ -15,7 +15,6 @@ public sealed class AccountController(Db db,PasswordHasher<string> hasher,Tokens
  }
  [HttpGet]public IActionResult Register()=>View(new RegisterForm());
  [HttpPost,EnableRateLimiting("login")]public async Task<IActionResult> Register(RegisterForm form){
-  if(form.Password.Length<12)ModelState.AddModelError("Password","Mật khẩu tối thiểu 12 ký tự.");
   if(!ModelState.IsValid)return View(form);
   var ok=await TryRun(async()=>{await DB.Exec("INSERT dbo.Users(Email,Name,PasswordHash)VALUES(@email,@name,@hash)",("@email",form.Email.Trim().ToLowerInvariant()),("@name",form.Name),("@hash",hasher.HashPassword(form.Email,form.Password)));});
   return ok?RedirectToAction("Login"):View(form);

@@ -1,3 +1,7 @@
+## Bổ sung bản rà soát
+
+DbTool `test` hiện chạy cả `01_workflow.sql` và `02_regressions.sql`. Năm ca bổ sung kiểm tra trùng hash, hạn mức, lịch chấm NULL một phía, điểm ngoài thang và xác nhận quá hạn. Chạy trên database phát triển riêng bằng tài khoản DBA; fixture rollback nhưng bộ đếm identity vẫn tăng. `FilmContest.Checks` hiện có 10 kiểm tra, gồm validation và controller từ chối điểm sai trước truy cập DB. Kết quả mới xem `docs/VALIDATION_REVIEW.md`.
+
 # Kiểm thử
 
 Chạy tại thư mục FilmContest:
