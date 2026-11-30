@@ -9,11 +9,29 @@ from typing import Annotated
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 from PIL import Image, ImageOps, UnidentifiedImageError
-from transformers import pipeline
 
 Image.MAX_IMAGE_PIXELS = 40_000_000
 lock = threading.Lock()
 models = {}
+CLIP_MODEL = "openai/clip-vit-base-patch32"
+MOBILENET_MODEL = "torchvision/mobilenet-v3-small-imagenet1k-v1"
+
+
+def mobilenet_tags():
+    import torch
+    from torchvision.models import MobileNet_V3_Small_Weights, mobilenet_v3_small
+
+    weights = MobileNet_V3_Small_Weights.IMAGENET1K_V1
+    model = mobilenet_v3_small(weights=weights).eval()
+    transform = weights.transforms()
+    labels = weights.meta["categories"]
+
+    def classify(image):
+        with torch.inference_mode():
+            indices = model(transform(image).unsqueeze(0))[0].topk(3).indices.tolist()
+        return [labels[index] for index in indices]
+
+    return classify
 
 @asynccontextmanager
 async def lifespan(app):
@@ -21,13 +39,26 @@ async def lifespan(app):
         raise RuntimeError("Set a random AI_API_KEY of at least 24 characters")
     model = os.getenv("AI_DETECTOR_MODEL")
     label = os.getenv("AI_POSITIVE_LABEL")
-    if not model or not label:
-        raise RuntimeError("Set AI_DETECTOR_MODEL and AI_POSITIVE_LABEL after evaluating a detector")
-    models["detector"] = pipeline("image-classification", model=model, device=-1, trust_remote_code=False)
-    labels = list(models["detector"].model.config.id2label.values())
-    if label not in labels:
-        raise RuntimeError(f"AI_POSITIVE_LABEL must be one of model labels: {labels}")
-    models["tags"] = pipeline("zero-shot-image-classification", model=os.getenv("AI_TAG_MODEL", "openai/clip-vit-base-patch32"), device=-1, trust_remote_code=False)
+    if os.getenv("AI_TAGS_ONLY") != "1":
+        from transformers import pipeline
+
+        if not model or not label:
+            raise RuntimeError("Set AI_DETECTOR_MODEL and AI_POSITIVE_LABEL after evaluating a detector")
+        detector = pipeline("image-classification", model=model, device=-1, trust_remote_code=False)
+        labels = list(detector.model.config.id2label.values())
+        if label not in labels:
+            raise RuntimeError(f"AI_POSITIVE_LABEL must be one of model labels: {labels}")
+        models["detector"] = detector
+
+    tag_model = os.getenv("AI_TAG_MODEL", CLIP_MODEL)
+    if tag_model == MOBILENET_MODEL:
+        models["tags"] = mobilenet_tags()
+    else:
+        from transformers import pipeline
+
+        tagger = pipeline("zero-shot-image-classification", model=tag_model, device=-1, trust_remote_code=False)
+        labels = ["street photography", "portrait", "landscape", "architecture", "nature", "still life", "documentary", "black and white photography"]
+        models["tags"] = lambda image: [tag["label"] for tag in tagger(image, candidate_labels=labels)[:3]]
     yield
     models.clear()
 
@@ -53,14 +84,17 @@ def analyze(body: Request, x_api_key: Annotated[str | None, Header()] = None):
         raise HTTPException(400, "Invalid image") from exc
     # CPU service serializes model execution; scale workers only after measuring RAM.
     with lock:
-        detection = models["detector"](image, top_k=None)
-        matching = [float(r["score"]) for r in detection if r["label"] == os.environ["AI_POSITIVE_LABEL"]]
-        if len(matching) != 1:
-            raise HTTPException(502, "Model label mismatch")
-        labels = ["street photography", "portrait", "landscape", "architecture", "nature", "still life", "documentary", "black and white photography"]
-        tags = models["tags"](image, candidate_labels=labels)
-    return {"aiProbability": matching[0], "tags": [r["label"] for r in tags[:3]]}
+        score = None
+        if "detector" in models:
+            detection = models["detector"](image, top_k=None)
+            matching = [float(r["score"]) for r in detection if r["label"] == os.environ["AI_POSITIVE_LABEL"]]
+            if len(matching) != 1:
+                raise HTTPException(502, "Model label mismatch")
+            score = matching[0]
+        tags = models["tags"](image)
+    return {"aiProbability": score, "tags": tags}
 
 @app.get("/health")
 def health():
-    return {"status": "ready", "model": os.getenv("AI_DETECTOR_MODEL"), "tagsModel": os.getenv("AI_TAG_MODEL", "openai/clip-vit-base-patch32")}
+    return {"status": "ready", "model": os.getenv("AI_DETECTOR_MODEL") if "detector" in models else None,
+            "tagsModel": os.getenv("AI_TAG_MODEL", CLIP_MODEL)}

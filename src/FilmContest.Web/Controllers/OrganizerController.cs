@@ -20,9 +20,9 @@ public sealed class OrganizerController(Db db,AIService ai):BaseController(db){
   ViewBag.Rankings=await DB.Query("SELECT * FROM dbo.v_Rankings WHERE ContestId=@id ORDER BY CategoryId,Position",("@id",id));
   return View(await DB.Query("SELECT * FROM dbo.Contests WHERE ContestId=@id",("@id",id)));
  }
- [HttpPost]public async Task<IActionResult> Configure(int id,string operation,string name,decimal weight=0){if(!await Owns(id))return Forbid();
+ [HttpPost]public async Task<IActionResult> Configure(int id,string operation,string name,decimal weight=0){if(!ModelState.IsValid)return BadRequest();if(!await Owns(id))return Forbid();
   await TryRun(async()=>{await DB.Exec("EXEC dbo.usp_Configure @Actor,@Contest,@Operation,@Name,@Weight",("@Actor",Actor),("@Contest",id),("@Operation",operation),("@Name",name??""),("@Weight",weight));});return RedirectToAction("Manage",new{id});}
- [HttpPost]public async Task<IActionResult> Schedule(int id,DateTime start,DateTime end){await TryRun(async()=>{await DB.Exec("EXEC dbo.usp_Schedule @Actor,@Contest,@Start,@End",("@Actor",Actor),("@Contest",id),("@Start",start),("@End",end));});return RedirectToAction("Manage",new{id});}
+ [HttpPost]public async Task<IActionResult> Schedule(int id,DateTime? start,DateTime? end){if(!ModelState.IsValid||start==null||end==null||start>=end)return BadRequest("Lịch chấm không hợp lệ.");await TryRun(async()=>{await DB.Exec("EXEC dbo.usp_Schedule @Actor,@Contest,@Start,@End",("@Actor",Actor),("@Contest",id),("@Start",start),("@End",end));});return RedirectToAction("Manage",new{id});}
  [HttpPost]public async Task<IActionResult> Open(int id){await TryRun(async()=>{await DB.Exec("EXEC dbo.usp_OpenContest @Actor,@Contest",("@Actor",Actor),("@Contest",id));});return RedirectToAction("Manage",new{id});}
  [HttpPost]public async Task<IActionResult> Clone(int id){int copy=0;var ok=await TryRun(async()=>{copy=Convert.ToInt32(await DB.Scalar("EXEC dbo.usp_CloneContest @Actor,@Contest",("@Actor",Actor),("@Contest",id)));});return RedirectToAction("Manage",new{id=ok?copy:id});}
  [HttpPost]public async Task<IActionResult> Start(int id){await TryRun(async()=>{await DB.Exec("EXEC dbo.usp_StartJudging @Actor,@Contest",("@Actor",Actor),("@Contest",id));});return RedirectToAction("Manage",new{id});}
